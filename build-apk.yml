@@ -1,0 +1,42 @@
+name: Build Android APK with Stockfish
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Fetch official Stockfish Android ARM64 binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/engine
+          api=$(curl -fsSL https://api.github.com/repos/official-stockfish/Stockfish/releases/latest)
+          url=$(echo "$api" | python3 -c 'import json,sys; d=json.load(sys.stdin); a=[x["browser_download_url"] for x in d["assets"] if "stockfish-android-armv8.zip" in x["name"] and "dotprod" not in x["name"]]; print(a[0] if a else "")')
+          test -n "$url"
+          curl -fL "$url" -o /tmp/stockfish.zip
+          unzip -Z1 /tmp/stockfish.zip
+          unzip -p /tmp/stockfish.zip stockfish-android-armv8 > app/src/main/assets/engine/stockfish || true
+          if [ ! -s app/src/main/assets/engine/stockfish ]; then
+            entry=$(unzip -Z1 /tmp/stockfish.zip | grep -v '/$' | head -n 1)
+            unzip -p /tmp/stockfish.zip "$entry" > app/src/main/assets/engine/stockfish
+          fi
+          chmod 755 app/src/main/assets/engine/stockfish
+      - name: Build debug APK
+        run: gradle assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkmate-analyzer-stockfish-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
